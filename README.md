@@ -1,60 +1,69 @@
 # AutoDST
 
-A small software package for Atari ST/STE/TT and such to automatically switch to and back from daylight saving time.
+A small program for Atari ST/STE/TT and similar machines that automatically switches the system clock to and from daylight saving time (DST).
 
-The package consists of an AUTO folder program to catch up with time changes at boot time if necessary and an accessory which sleeps in the background until the clock needs to be adjusted.
+``AUTODST.PRG`` is an AUTO folder program that stays resident in memory:
 
-If you do not plan on running the machine at night, installing the AUTO folder program and not using the accessory is probably sufficient.
+* At boot time it reads ``AUTODST.INI``, checks the clock against the rules and adjusts it if a time change was missed while the machine was switched off.
+* It then hooks into the GEMDOS trap (XBRA ID ``ADST``). At most once per second, on the next GEMDOS call, it checks whether the clock has to be changed. So time changes also happen while the machine is running, e.g. overnight.
+* The current DST status is written back to ``AUTODST.INI``. Only the digit after ``status=`` is overwritten, so comments and formatting are preserved.
+* If the clock is set manually (a jump of 5 minutes or more), the DST status is derived from the new time instead of "correcting" the clock. If the new time is ambiguous (e.g. the hour that occurs twice when DST ends), the status is kept.
 
 ## Usage
 
-Download the [latest release](https://github.com/rosenrost/AutoDST/releases/latest) package, choose your preferred language and copy the contents of that directory to your boot drive:
+Download the [latest release](https://github.com/rosenrost/AutoDST/releases/latest) package.
 
-Copy ``AUTODST.ACC`` and ``AUTODST.INI`` to the root folder of the boot drive and edit the variables in ``AUTODST.INI`` as described below. Make sure to set the current DST status correctly!
+1. Copy ``AUTODST.INI`` to the root folder of the boot drive and edit it as described below. **Make sure to set the current DST status correctly!**
+2. Copy ``AUTODST.PRG`` to the ``AUTO`` folder of the boot drive.
 
-When the accessory is called from the menu, an alert box will be displayed showing the current date and time of the next time change.
+At boot time a short message shows the current status (and time zone name, if configured) and whether the clock was set forward or back. If ``AUTODST.INI`` cannot be found or contains an invalid rule, an error message is shown and the program does not stay resident. Running it a second time only reports that it is already installed.
 
-Copy ``AUTODST.PRG`` to the ``AUTO`` folder of the boot drive.
+``AUTODST.INI`` must be writable. If the status cannot be saved (e.g. write-protected floppy), a warning is shown at boot time and the program retries every 10 minutes instead of accessing the drive constantly.
 
-The accessory sleeps for one minute between checks. For the last 120 seconds before a time change, the sleep interval is reduced to just one second to be as accurate as possible. When started, it checks whether there was a time change since the last time the machine was switched off, too.
+### Notes
 
-Startup and error messages are written to ``AUTODST.LOG``. DST status changes are also logged here.
+* AutoDST must be started from the ``AUTO`` folder. ``AUTODST.INI`` is looked up on the current drive, which at that time is the boot drive.
+* The Atari clock is expected to run in local time.
+* AutoDST is intended for TOS and EmuTOS. Under MiNT or MagiC, GEMDOS calls are handled by the kernel and the hook may not work.
+* If the clock was never set (e.g. an ST without a real-time clock booting with the TOS default date), AutoDST may adjust the wrong time and save a wrong status. As soon as the clock is set correctly, the status is derived from the new time again.
 
 ## Configuration
 
-``AUTODST.INI`` can be edited with any text editor. The example file is provided with explanatory comments.<br/>
+``AUTODST.INI`` can be edited with any text editor. The example file is provided with explanatory comments.
 
 The following variables are used:
 
-``status`` Current DST status (0=off, 1=on)
+``status`` Current DST status (0=off, 1=on). Updated automatically by AutoDST.
 
-``tzdst`` Name of the time zone for standard time (optional, only used in the log messages and the accessory's alert box)
+``tzstd`` Name of the time zone for standard time (optional, up to 11 characters, only used in the startup message)
 
-``tzdst`` Name of the time zone for daylight saving time (optional, only used in the log messages and the accessory's alert box)
+``tzdst`` Name of the time zone for daylight saving time (optional, up to 11 characters, only used in the startup message)
 
 ``from`` Rule for the start of daylight saving time
 
 ``to`` Rule for the end of daylight saving time
 
-Also note the following rules:
-* Spaces at the beginning of a line will be removed.
+Also note the following:
+* Variable names are case-insensitive.
+* Spaces before and after names and values are removed.
 * Blank lines are ignored.
-* Lines starting with "#" are considered comments and are therefore also ignored.
-* It is not possible to add comments at the end of a line.
+* Lines starting with "#" are comments and are ignored.
+* Comments at the end of a line (starting with "#") are allowed.
+* ``status``, ``from`` and ``to`` are required.
 
-After reading and evaluating ``AUTODST.INI``, the result is saved in binary format in ``AUTODST.CFG``. This eliminates the need to completely parse the ``INI`` file the next time it is started; instead, the configuration is read directly from the small ``CFG`` file. It is only used when a change has been made to the ``INI`` file (i.e., the ``INI`` file is newer than the ``CFG`` file).
-
-## Rules ##
+## Rules
 
 Each rule consists of three fields separated by spaces: day, month, time (24-hour format).
 
-Day: weekday (Sun, Mon, Tue, Wed, Thu, Fri, Sat) followed by an indicator (1..4=first..fourth, -1..-4=last..fourth to last)<br/>
+Day: weekday (Sun, Mon, Tue, Wed, Thu, Fri, Sat) followed by an indicator (1..4 = first..fourth, -1..-4 = last..fourth to last; "+1".."+4" is accepted as well)<br/>
 Month: Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec<br/>
 Time: HH:MM
 
-The time value can also be 24:00 and beyond, so you can create rules like "the day following the last Thursday in October" (see example for Egypt below).
+* The ``from`` time is given in standard time, the ``to`` time in daylight saving time, i.e. both as shown by the clock at the moment of the change.
+* The time can also be 24:00, meaning the end of that day. This allows rules like "the day following the last Thursday in October" (see the example for Egypt below).
+* If ``to`` lies before ``from`` in the year (southern hemisphere), this is handled automatically.
 
-### Examples ###
+### Examples
 
 European Summer Time is from the last Sunday in March at 2:00 AM to the last Sunday in October at 3:00 AM:
 ```
@@ -74,30 +83,16 @@ from=Fri-1 Apr 00:00
 to=Thu-1 Oct 24:00
 ```
 
-## Compiling ##
+## Compiling
 
-To compile the software, Vincent Riviäre's *m68k-atari-mint* cross-tools and the *libcmini* library are required.
+To compile the software, Vincent Rivi√®re's *m68k-atari-mint* cross-tools, the *libcmini* library and *bash* are required.
 
-Just type ``make`` to compile for all languages. Or, for example, ``make de_AT`` to compile for Austrian German only.
+Type ``make`` to build ``autodst.prg``, or ``make release`` to create a ZIP file with ``AUTODST.PRG`` and ``AUTODST.INI`` in the ``release`` directory.
 
-If the library is not installed in ``/usr/local/lib/libcmini``, the path must be specified when calling ``make``:
+If the library is not installed in ``/usr/local/lib/libcmini``, the path must be specified when calling ``make`` (either on the command line or as an environment variable):
 
 ```
 $ make LIBCMINI_DIR=/your/path/to/libcmini
 ```
-Or for e.g. British English only:
-```
-$ make LIBCMINI_DIR=/your/path/to/libcmini en_UK
-```
 
-## Translations ##
-
-Adding new translations is very easy. For example, to add Italian (Italy) translations:
-* Copy ``lang/en_US.h`` to ``lang/it_IT.h``
-* Make your translations in ``lang/it_IT.h``
-* Run ``make it_IT`` or ``make``
-
-After that, you can find Italian executables in ``bins/it_IT``.
-
-For date and time format specifiers, see *strftime(3P)*.<br/>
-Please note that the following specifiers are not supported: ``%c``, ``%j``, ``%j``, ``%U``, ``%W``, ``%w``, ``%X``, ``%x``, ``%Z``.
+By default the program uses GEMDOS functions only (``-DGEMDOS_ONLY`` in the ``Makefile``). Without it, standard C functions (*stdio.h*, *time.h*) are used for reading the INI file, messages and getting the time at startup; the resident part always uses GEMDOS only. In that case the ``TZ`` environment variable must not be set.

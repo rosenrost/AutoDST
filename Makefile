@@ -1,3 +1,6 @@
+# pushd/popd and ${VAR^^} need bash (also used by $(shell ...))
+SHELL       = /bin/bash
+
 ifeq (,$(LIBCMINI_DIR))
  LIBCMINI_DIR = /usr/local/lib/libcmini
 endif
@@ -12,8 +15,10 @@ STARTUP     =
 
 OPTFLAGS   = -Os
 
+# Uncomment to use GEMDOS functions instead of standard C functions
+CFLAGS_2 += -DGEMDOS_ONLY
+
 ifneq (,$(LIBCMINI_DIR))
- LIBCMINI_DIR  = /usr/local/lib/libcmini
  CFLAGS_2  += -nostdlib -nodefaultlibs -DUSE_LIBCMINI -I$(LIBCMINI_DIR)/include
  LDFLAGS_2 += -nostdlib -nodefaultlibs -L$(LIBCMINI_DIR)/lib -lgcc -lcmini -lgcc
  STARTUP    = $(LIBCMINI_DIR)/lib/crt0.o
@@ -29,119 +34,64 @@ RM          = rm -f
 MKDIR       = mkdir -p
 ECHO		= echo
 ECHON		= echo -n	# no linefeed
-TOUPPER		= | tr "[:lower:]" "[:upper:]"
-TOLOWER		= | tr "[:upper:]" "[:lower:]"
 ZIP         = zip -rq
 DEPEND      = .depend
 CFLAGS      = -Wall -pedantic -fomit-frame-pointer $(CFLAGS_2) $(CSTD)
 LDFLAGS	    = -s $(LDFLAGS_2)
 
-LDLIBS_ACC	 = -lgem
 LDLIBS_PRG	 =
 
-ACC      = autodst.acc
 PRG		 = autodst.prg
+PRGU	 = $(shell PRG="$(PRG)"; echo "$${PRG^^}")
 INI		 = autodst.ini
-ALL_LANG_INC	= $(wildcard lang/*.h)
-ALL_LANGUAGES	= $(ALL_LANG_INC:lang/%.h=%)
-SRC_ACC	 = accmain.c config.c log.c misc.c rules.c
-SRC_PRG	 = prgmain.c config.c log.c misc.c rules.c
-LANG_H	 = lang.h
+INIU	 = $(shell INI="$(INI)"; echo "$${INI^^}")
+SRC	     = $(wildcard *.c)
+OBJ	 = $(SRC:%.c=%.o)
 
 VERSION		= $(file < VERSION)
 RELEASEDIR	= release
 RELEASEFILE	= autodst-$(VERSION).zip
+RELEASEFILEU	= $(shell RELEASEFILE="$(RELEASEFILE)"; echo "$${RELEASEFILE^^}")
+CHANGES		= $(RELEASEDIR)/changes-$(VERSION).txt
+CHANGESU	= CHANGES.TXT
 
 ifeq (,$(VERSION))
  VERSION = 0
 endif
 
-CFLAGS += -DVERSION="\"$(VERSION)\""
-
-ifeq (,$(LANGUAGE))
-	EXECDIR = bins
-	OBJDIR = objs
-	CLEAN = clean-all
-else
-    EXECDIR = bins/$(LANGUAGE)
-	OBJDIR = objs/$(LANGUAGE)
-	CLEAN = clean-$(LANGUAGE)
-	CFLAGS += -DLANGFILE="\"lang/$(LANGUAGE).h\""
-endif
-
-OBJ_ACC	 = $(SRC_ACC:%.c=$(OBJDIR)/%.o)
-OBJ_PRG	 = $(SRC_PRG:%.c=$(OBJDIR)/%.o)
+CFLAGS += -DVERSION="\"$(VERSION)\"" -DINI_FILE="\"$(INIU)\""
 
 
-.PHONY:	all clean clean-all depend dep release $(ALL_LANGUAGES) $(INI) $(OBJDIR) clean-$(LANGUAGE)
-.SILENT:
+.NOTPARALLEL:	$(PRG)
+.PHONY:	all clean depend dep release
 
 
-all:	$(ALL_LANGUAGES)
+all:	$(PRG)
 
-$(ALL_LANGUAGES):
-	$(ECHON) "Building $@: "
-	$(MAKE) LANGUAGE=$@ depend-$@ $(ACC) $(PRG) $(INI)
-	$(ECHO)
-
-clean:	$(CLEAN)
-
-clean-all:
-	for lang in $(ALL_LANGUAGES); do $(MAKE) LANGUAGE=$$lang clean; done
-
-clean-$(LANGUAGE):
-	$(ECHON) "Removing object files and binaries for $(LANGUAGE). "
-	$(RM) $(OBJ_ACC) $(OBJ_PRG)
-	$(RM) $(LANG_H)
-	$(RM) -r $(EXECDIR)
-	$(ECHO)
+clean:
+	$(RM) $(OBJ) $(PRG)
 
 depend dep:
-	$(ECHON) "Generating dependencies. "
-	>$(LANG_H)
-	$(CC) $(CFLAGS) -MM $(SRC_ACC) $(SRC_PRG) >$(DEPEND)
-	$(RM) $(LANG_H)
-	$(ECHO)
-
-depend-$(LANGUAGE):
-	$(CP) lang/$(LANGUAGE).h $(LANG_H)
-	$(CC) $(CFLAGS) -MM $(SRC_ACC) $(SRC_PRG) >$(DEPEND)
+	$(CC) $(CFLAGS) -MM $(SRC) >$(DEPEND)
 
 release:	all
-	$(ECHON) "Creating ZIP for release v$(VERSION). "; \
+	@$(ECHON) "Creating ZIP for release v$(VERSION) "; \
 	$(MKDIR) $(RELEASEDIR) && \
-	$(CP) $(ALL_LANGUAGES:%=$(EXECDIR)/%) $(RELEASEDIR) && \
+	$(CP) $(PRG) $(RELEASEDIR)/$(PRGU) && \
+	$(CP) $(INI) $(RELEASEDIR)/$(INIU) && \
+	$(CP) $(CHANGES) $(RELEASEDIR)/$(CHANGESU) && \
 	pushd $(RELEASEDIR) >/dev/null && \
-	find -mindepth 1 -type d | while read d; do mv -T $$d `echo $$d $(TOUPPER)`; done && \
-	find -type f | while read f; do mv $$f `echo $$f $(TOUPPER)`; done && \
-	$(ZIP) $(RELEASEFILE) `echo $(ALL_LANGUAGES) $(TOUPPER)` && \
-	$(RM) -r $(ALL_LANGUAGES) && \
+	$(RM) $(RELEASEFILEU) && \
+	$(ZIP) $(RELEASEFILEU) $(PRGU) $(INIU) $(CHANGESU) && \
+	$(RM) $(PRGU) $(INIU) $(CHANGESU) && \
 	popd >/dev/null && \
-	$(ECHO) "-> $(RELEASEDIR)/$(RELEASEFILE)" || \
+	$(ECHO) "-> $(RELEASEDIR)/$(RELEASEFILEU)" || \
 	$(ECHO) "failed!"
 
-$(ACC):	$(OBJDIR) $(OBJ_ACC)
-	$(MKDIR) -p $(EXECDIR)
-	$(RM) $(EXECDIR)/$(ACC)
-	$(ECHON) "$(ACC) "
-	$(CC) $(STARTUP) -o $(EXECDIR)/$(ACC) $(OBJ_ACC) $(LDLIBS_ACC) $(LDFLAGS)
+$(PRG): $(OBJ)
+	$(CC) $(STARTUP) -o $(PRG) $(OBJ) $(LDLIBS_PRG) $(LDFLAGS)
 
-$(PRG): $(OBJDIR) $(OBJ_PRG)
-	$(MKDIR) -p $(EXECDIR)
-	$(RM) $(EXECDIR)/$(PRG)
-	$(ECHON) "$(PRG) "
-	$(CC) $(STARTUP) -o $(EXECDIR)/$(PRG) $(OBJ_PRG) $(LDLIBS_PRG) $(LDFLAGS)
-
-$(INI):
-	$(ECHON) "$(INI) "
-	$(CP) $(INI) $(EXECDIR)
-
-$(OBJDIR):
-	$(MKDIR) $(OBJDIR)
-
-$(OBJDIR)/%.o:	%.c VERSION
+%.o:	%.c VERSION
 	$(CC) $(CFLAGS) $(OPTFLAGS) -c $< -o $@
-
-%.c:	VERSION
 
 -include $(DEPEND)
